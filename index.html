@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Master-Set Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: sticky top bar, summary tiles first, then a dense binder grid of cards. */
+:root{
+  --bg:#f3f5f4; --surface:#ffffff; --sunk:#e8ecea; --line:#d3dad7;
+  --ink:#14211d; --muted:#5d6b66;
+  --accent:#0c7a5b; --accent-ink:#ffffff; --accent-soft:#d9efe7;
+  --gold:#a86a00; --warn:#b3402a; --warn-soft:#f8e2dc;
+  --display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;
+  --body:"Instrument Sans","Segoe UI",system-ui,sans-serif;
+  --r:10px;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1716; --surface:#172221; --sunk:#111a19; --line:#2a3937;
+    --ink:#e7efec; --muted:#93a39e;
+    --accent:#3ecf9f; --accent-ink:#06231a; --accent-soft:#17362d;
+    --gold:#f0b94a; --warn:#ff8f77; --warn-soft:#3b1f19;
+    color-scheme:dark;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 var(--body);-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1,h2,h3{font-family:var(--display);margin:0;text-wrap:balance;letter-spacing:-.01em}
+.num{font-variant-numeric:tabular-nums}
+.wrap{max-width:1280px;margin:0 auto;padding:0 20px}
+
+header.top{position:sticky;top:0;z-index:5;background:var(--surface);border-bottom:1px solid var(--line)}
+header.top .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding-top:10px;padding-bottom:10px}
+.brand{font:700 19px var(--display);text-decoration:none;color:var(--ink);margin-right:auto}
+.brand span{color:var(--accent)}
+.seg{display:inline-flex;background:var(--sunk);border:1px solid var(--line);border-radius:999px;padding:2px}
+.seg button{border:0;background:none;padding:5px 12px;border-radius:999px;font-weight:500;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 12px;font-weight:500}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn[disabled]{opacity:.5;cursor:default}
+
+main{padding:22px 0 60px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:14px 0 8px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;min-width:0}
+.tile .k{color:var(--muted);font-size:13px}
+.tile .v{font:700 24px/1.2 var(--display);margin-top:2px}
+.tile .s{color:var(--muted);font-size:12.5px;margin-top:2px}
+.tile.value .v{color:var(--gold)}
+.bar{height:6px;border-radius:99px;background:var(--sunk);overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:99px}
+.note{color:var(--muted);font-size:13px;margin:6px 0 0}
+.status{min-height:20px;color:var(--muted);font-size:13px;margin:8px 0}
+.status.err{color:var(--warn)}
+
+.section-h{display:flex;align-items:baseline;gap:10px;margin:26px 0 10px}
+.section-h h2{font-size:19px}
+.section-h small{color:var(--muted)}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0}
+.toolbar input[type=search],.toolbar input[type=text],.toolbar select{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-width:0}
+.toolbar input[type=search]{flex:1 1 200px;max-width:320px}
+
+.sets{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.set{display:flex;flex-direction:column;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px;text-decoration:none;color:inherit;min-width:0}
+.set:hover{border-color:var(--accent)}
+.set .logo{height:44px;display:flex;align-items:center}
+.set .logo img{max-height:44px;max-width:100%;object-fit:contain}
+.set .nm{font-weight:600;overflow-wrap:anywhere}
+.set .ct{color:var(--muted);font-size:13px;display:flex;justify-content:space-between;gap:8px}
+.set.started{border-color:var(--accent);background:linear-gradient(var(--accent-soft),var(--surface) 60%)}
+
+.sethead{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
+.sethead img{max-height:64px;max-width:200px}
+.sethead h1{font-size:28px}
+.sethead .sub{color:var(--muted)}
+.back{color:var(--accent);text-decoration:none;font-weight:500}
+.quick{background:var(--surface);border:1px dashed var(--line);border-radius:var(--r);padding:12px 14px;margin:14px 0}
+.quick label{font-weight:600;display:block;margin-bottom:6px}
+.quick .row{display:flex;gap:8px;flex-wrap:wrap}
+.quick input{flex:1 1 260px}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:8px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.card.own{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.card .img{border:0;padding:0;background:var(--sunk);border-radius:7px;aspect-ratio:245/342;overflow:hidden;display:block;width:100%}
+.card .img img{width:100%;height:100%;object-fit:cover;display:block}
+.card:not(.own) .img img{filter:grayscale(.85);opacity:.6}
+.card .meta{display:flex;gap:6px;align-items:baseline;min-width:0}
+.card .meta b{color:var(--muted);font-weight:500;font-size:12.5px}
+.card .meta span{font-weight:600;overflow-wrap:anywhere;line-height:1.25}
+.card .rar{color:var(--muted);font-size:12px;display:flex;justify-content:space-between;gap:6px}
+.flag{color:var(--warn);background:var(--warn-soft);border-radius:4px;padding:0 5px;font-weight:600;font-size:11.5px;white-space:nowrap}
+.var{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 6px;border-top:1px solid var(--line);padding-top:6px}
+.var .tog{grid-column:1;text-align:left;border:1px solid var(--line);background:var(--sunk);border-radius:6px;padding:3px 8px;font-size:13px;font-weight:500;display:flex;justify-content:space-between;gap:6px}
+.var.on .tog{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.var .step{display:flex;align-items:center;gap:2px}
+.var .step button{width:24px;height:26px;border:1px solid var(--line);background:var(--surface);border-radius:6px;line-height:1;padding:0}
+.var .step output{min-width:18px;text-align:center;font-size:13px}
+.lang{font-size:11.5px;font-weight:600;color:var(--accent);border:1px solid var(--accent);border-radius:4px;padding:0 5px;white-space:nowrap}
+.hint{background:var(--accent-soft);border-radius:var(--r);padding:10px 14px;margin:12px 0;font-size:14px}
+.empty{padding:30px;text-align:center;color:var(--muted);background:var(--surface);border:1px dashed var(--line);border-radius:var(--r)}
+
+table.top{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+table.top td,table.top th{padding:7px 12px;text-align:left;border-bottom:1px solid var(--line);font-size:14px}
+table.top tr:last-child td{border-bottom:0}
+table.top th{color:var(--muted);font-weight:500;font-size:12.5px}
+table.top td.r,table.top th.r{text-align:right}
+.scroll{overflow-x:auto}
+
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);padding:16px;max-width:min(92vw,720px);width:100%}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+.zoom{display:flex;gap:16px;flex-wrap:wrap}
+.zoom img{width:min(100%,300px);border-radius:10px;background:var(--sunk);aspect-ratio:245/342;object-fit:contain}
+.zoom .info{flex:1 1 240px;min-width:0;display:flex;flex-direction:column;gap:8px}
+.zoom dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0}
+.zoom dt{color:var(--muted)}
+.zoom dd{margin:0;text-align:right}
+.zoom a{color:var(--accent)}
+footer{color:var(--muted);font-size:12.5px;padding:20px 0 40px;border-top:1px solid var(--line);margin-top:40px}
+footer a{color:inherit}
+@media (max-width:480px){.cards{grid-template-columns:repeat(2,1fr)}.tile .v{font-size:20px}}
+@media (prefers-reduced-motion:no-preference){.bar i{transition:width .3s}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="#">Master-Set <span>Tracker</span></a>
+  <div class="seg" role="group" aria-label="Preisquelle">
+    <button id="src-cm" data-src="cm" aria-pressed="true" title="Cardmarket, Durchschnitt der letzten 7 Tage, in Euro">Cardmarket €</button>
+    <button id="src-tcg" data-src="tcg" aria-pressed="false" title="TCGplayer Market Price in US-Dollar">TCGplayer $</button>
+  </div>
+  <button class="btn" id="btn-export">Sicherung speichern</button>
+  <button class="btn" id="btn-import">Sicherung laden</button>
+  <input type="file" id="file-import" accept="application/json,.json" hidden>
+</div></header>
+
+<main class="wrap" id="app"><p class="status">Sets werden geladen …</p></main>
+
+<div class="wrap"><footer>
+  Kartendaten und Preise: <a href="https://tcgdex.dev" target="_blank" rel="noopener">TCGdex API</a>, die täglich die Marktpreise von Cardmarket (EUR) und TCGplayer (USD) übernimmt. Cardmarket-Werte sind der Durchschnitt der Verkäufe der letzten 7 Tage über alle Sprachen. Fehlt ein Preis oder ist er falsch zugeordnet, wird der andere Marktplatz zum Tageskurs umgerechnet und mit ~ markiert. Alle Preise gelten für ungegradete Karten und sind Richtwerte.
+  Deine Sammlung liegt nur in diesem Browser. Sichere sie regelmäßig über „Sicherung speichern“.
+</footer></div>
+
+<dialog id="zoom"></dialog>
+
+<script>
+"use strict";
+const API = "https://api.tcgdex.net/v2/en";
+const DAY = 864e5;
+const VLABEL = {"normal":"Normal","holofoil":"Holo","reverse-holofoil":"Reverse","1st-edition":"1. Edition","1st-edition-holofoil":"1. Ed. Holo","unlimited":"Unlimited","unlimited-holofoil":"Unl. Holo"};
+const VORDER = ["normal","unlimited","holofoil","unlimited-holofoil","1st-edition","1st-edition-holofoil","reverse-holofoil"];
+
+/* ---------- storage (falls back to memory) ---------- */
+const mem = {};
+const store = {
+  get(k, def){ try{ const v = localStorage.getItem(k); return v == null ? (k in mem ? mem[k] : def) : JSON.parse(v); }catch(e){ return k in mem ? mem[k] : def; } },
+  set(k, v){
+    mem[k] = v;
+    try{ localStorage.setItem(k, JSON.stringify(v)); }
+    catch(e){
+      try{ // quota: drop cached prices of sets without own cards, retry once
+        Object.keys(localStorage).filter(x => x.startsWith("pkm:p2:") && !owned[x.slice(7)] && !owned[x.slice(7)+"@de"]).forEach(x => localStorage.removeItem(x));
+        localStorage.setItem(k, JSON.stringify(v));
+      }catch(e2){}
+    }
+  }
+};
+try{ Object.keys(localStorage).filter(k => k.startsWith("pkm:p:")).forEach(k => localStorage.removeItem(k)); }catch(e){}   // price cache of the first version
+let owned = store.get("pkm:owned", {});          // {setId:{localId:{variant:qty}}}
+let S = Object.assign({src:"cm"}, store.get("pkm:settings", {}));
+const P = {};                                     // price/detail cache per set
+const loadP = id => P[id] || (P[id] = store.get("pkm:p2:"+id, {}));
+const saveP = id => store.set("pkm:p2:"+id, P[id]);
+let manual = store.get("pkm:manual", {});         // own prices in EUR: {key:{localId:{variant:price}}}
+let FX = store.get("pkm:fx", {r:0.911}).r;        // 1 USD in EUR
+const sid = key => key.split("@")[0];             // collection key "base3@de" -> set id "base3"
+const isDe = key => key.endsWith("@de");
+async function loadFx(){
+  const c = store.get("pkm:fx", null); if(c && Date.now() - c.t < DAY) return;
+  try{ const d = await (await fetch("https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR")).json(); if(d.rates && d.rates.EUR > 0){ FX = d.rates.EUR; store.set("pkm:fx", {t:Date.now(), r:FX}); } }catch(e){}
+}
+const saveOwned = () => store.set("pkm:owned", owned);
+
+/* ---------- helpers ---------- */
+const $ = (s, r=document) => r.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const SRC = () => S.src === "cm" ? "Cardmarket, 7-Tage-Durchschnitt" : "TCGplayer Market Price";
+const cur = () => S.src === "cm" ? "EUR" : "USD";
+const money = (n, c=cur()) => n == null ? "–" : new Intl.NumberFormat("de-DE",{style:"currency",currency:c}).format(n);
+const pct = (a,b) => b ? Math.round(a/b*100) : 0;
+async function getJSON(path, lang="en"){ const r = await fetch(API.replace("/en", "/"+lang)+path); if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); }
+async function pool(items, n, fn){
+  let i = 0, fails = 0;
+  await Promise.all(Array.from({length:Math.min(n, items.length)}, async () => {
+    while(i < items.length){ const it = items[i++]; try{ await fn(it); }catch(e){ fails++; } }
+  }));
+  return fails;
+}
+const pick = (...a) => { for(const x of a) if(typeof x === "number" && x > 0) return x; return null; };
+
+/* ---------- card detail -> compact record ---------- */
+function compact(c){
+  const p = c.pricing || {}, cm = p.cardmarket, tp = p.tcgplayer, tcg = {};
+  let tcgId = null;
+  if(tp) for(const [k,v] of Object.entries(tp)) if(v && typeof v === "object"){ tcg[k] = pick(v.marketPrice, v.midPrice, v.lowPrice); tcgId = tcgId || v.productId; }
+  let vars = Object.keys(tcg);
+  if(!vars.length){
+    const v = c.variants || {};
+    if(v.normal) vars.push("normal"); if(v.holo) vars.push("holofoil"); if(v.reverse) vars.push("reverse-holofoil"); if(v.firstEdition) vars.push("1st-edition");
+    if(!vars.length) vars = ["normal"];
+  }
+  vars.sort((a,b) => (VORDER.indexOf(a)+99)%99 - (VORDER.indexOf(b)+99)%99);
+  return { t:Date.now(), r:c.rarity || "", vars, tcg,
+    cm: cm ? [pick(cm.avg7, cm.avg30, cm.trend, cm.avg), pick(cm["avg7-holo"], cm["avg30-holo"], cm["trend-holo"], cm["avg-holo"])] : null,
+    cmId: (cm && cm.idProduct) || (c.thirdParty && c.thirdParty.cardmarket) || null,
+    tcgId: tcgId || (c.thirdParty && c.thirdParty.tcgplayer) || null,
+    u: (S.src === "cm" ? cm : tp)?.updated || cm?.updated || tp?.updated || null };
+}
+/* TCGdex maps Cardmarket products by card name. Alternate-art cards of a set (illustration rares etc.)
+   then carry the price of the regular card. Trust a Cardmarket price only for the first card with that product id,
+   and only if it is not wildly off the TCGplayer price. */
+const dupMemo = {};
+function firstCm(setId){
+  const p = loadP(setId), n = Object.keys(p).length, m = dupMemo[setId];
+  if(m && m.n === n) return m.map;
+  const map = {};
+  for(const l of Object.keys(p).sort((a,b) => a.localeCompare(b, undefined, {numeric:true}))){ const id = p[l].cmId; if(id && !(id in map)) map[id] = l; }
+  dupMemo[setId] = {n, map}; return map;
+}
+function cmTrusted(setId, lid, d){
+  if(!d.cm) return false;
+  if(d.cmId && firstCm(setId)[d.cmId] !== lid) return false;
+  const a = d.cm[0] ?? d.cm[1], t = d.tcg[d.vars[0]];
+  if(a != null && t != null){ const b = t*FX, hi = Math.max(a,b), lo = Math.min(a,b); if(hi >= 2 && hi/lo > 4) return false; }
+  return true;
+}
+// -> {p, kind}: kind "cm" | "tcg" | "est" (converted from the other market) | "manual"
+function quote(key, lid, v, src=S.src){
+  const setId = sid(key), d = loadP(setId)[lid];
+  const m = manual[key] && manual[key][lid] && manual[key][lid][v];
+  if(m != null) return {p: src === "cm" ? m : m/FX, kind:"manual"};
+  if(!d) return {p:null, kind:""};
+  const t = d.tcg[v] ?? null;
+  let c = null;
+  if(cmTrusted(setId, lid, d)) c = (v === "reverse-holofoil" && d.vars.some(x => x !== "reverse-holofoil")) ? d.cm[1] : (d.cm[0] ?? d.cm[1]);
+  // Cardmarket has one mixed price for 1st edition and unlimited; TCGplayer separates them.
+  const firstEd = /^1st-edition/.test(v) && d.vars.some(x => !/^1st-edition/.test(x));
+  if(src === "cm"){
+    if(firstEd && t != null) return {p:t*FX, kind:"est"};
+    if(c != null) return {p:c, kind:"cm"};
+    if(t != null) return {p:t*FX, kind:"est"};
+  }else{
+    if(t != null) return {p:t, kind:"tcg"};
+    if(c != null) return {p:c/FX, kind:"est"};
+  }
+  return {p:null, kind:""};
+}
+const priceOf = (key, lid, v, src) => quote(key, lid, v, src).p;
+function show$(q, c){ return q.p == null ? "–" : (q.kind === "est" ? "~ " : q.kind === "manual" ? "✎ " : "") + money(q.p, c); }
+async function fetchDetail(setId, lid, cardId){
+  const d = compact(await getJSON("/cards/" + encodeURIComponent(cardId || setId+"-"+lid)));
+  loadP(setId)[lid] = d;
+  for(const key of [setId, setId+"@de"]){          // quick-entry before details were known used "normal"
+    const o = owned[key] && owned[key][lid];
+    if(o) for(const v of Object.keys(o)) if(!d.vars.includes(v)){ o[d.vars[0]] = (o[d.vars[0]]||0) + o[v]; delete o[v]; saveOwned(); }
+  }
+  return d;
+}
+const stale = d => !d || Date.now() - d.t > DAY;
+
+/* ---------- collection maths ---------- */
+const qtyOf = (setId, lid, v) => (owned[setId] && owned[setId][lid] && owned[setId][lid][v]) || 0;
+const hasCard = (setId, lid) => { const o = owned[setId] && owned[setId][lid]; return !!o && Object.values(o).some(q => q > 0); };
+function setQty(setId, lid, v, q){
+  owned[setId] = owned[setId] || {}; owned[setId][lid] = owned[setId][lid] || {};
+  if(q > 0) owned[setId][lid][v] = q; else delete owned[setId][lid][v];
+  if(!Object.keys(owned[setId][lid]).length) delete owned[setId][lid];
+  if(!Object.keys(owned[setId]).length) delete owned[setId];
+  saveOwned();
+}
+function ownedSummary(key){          // works without the card list
+  const o = owned[key] || {};
+  let nums = 0, copies = 0, value = 0, unpriced = 0;
+  for(const [lid, vs] of Object.entries(o)){
+    nums++;
+    for(const [v,q] of Object.entries(vs)){ copies += q; const pr = priceOf(key, lid, v); if(pr == null) unpriced += q; else value += pr*q; }
+  }
+  return {nums, copies, value, unpriced};
+}
+
+/* ---------- catalog ---------- */
+let catalog = null;
+async function loadCatalog(){
+  const c = store.get("pkm:catalog", null);
+  if(c && Date.now() - c.t < 2*DAY) return catalog = c;
+  try{
+    const series = (await getJSON("/series")).filter(s => s.id !== "tcgp");   // Pocket is the digital app, not paper cards
+    const full = [];
+    await pool(series, 6, async s => { const d = await getJSON("/series/"+encodeURIComponent(s.id)); full.push({id:s.id, name:d.name, sets:(d.sets||[]).map(x => ({id:x.id, name:x.name, logo:x.logo||null, total:x.cardCount?.total||0})).reverse()}); });
+    const order = series.map(s => s.id);
+    full.sort((a,b) => order.indexOf(b.id) - order.indexOf(a.id));
+    catalog = {t:Date.now(), series:full.filter(s => s.sets.length)};
+    store.set("pkm:catalog", catalog);
+  }catch(e){ if(c) catalog = c; else throw e; }
+  return catalog;
+}
+const findSet = id => { for(const s of catalog?.series || []) for(const x of s.sets) if(x.id === id) return x; return null; };
+
+/* ---------- home ---------- */
+let homeQ = "";
+function totals(){
+  const t = {copies:0, nums:0, value:0, unpriced:0, sets:0};
+  for(const id of Object.keys(owned)){ const s = ownedSummary(id); t.copies += s.copies; t.nums += s.nums; t.value += s.value; t.unpriced += s.unpriced; t.sets++; }
+  return t;
+}
+function setTile(x, key=x.id){
+  const s = owned[key] ? ownedSummary(key) : null, de = isDe(key);
+  return `<a class="set ${s?"started":""}" href="#${de?"de-":""}set-${esc(x.id)}">
+    <div class="logo">${x.logo ? `<img loading="lazy" src="${esc(x.logo)}.webp" alt="">` : ""}</div>
+    <div class="nm">${esc(x.name)}${de ? ` <span class="lang">Deutsch</span>` : ""}</div>
+    <div class="ct num"><span>${s ? `${s.nums} / ${x.total} Karten` : `${x.total} Karten`}</span>${s ? `<span>${money(s.value)}</span>` : ""}</div>
+    ${s ? `<div class="bar" aria-hidden="true"><i style="width:${pct(s.nums,x.total)}%"></i></div>` : ""}
+  </a>`;
+}
+function topOwned(){
+  const rows = [];
+  for(const [key, cards] of Object.entries(owned)){
+    const names = store.get("pkm:s:"+key, null);
+    for(const [lid, vs] of Object.entries(cards)) for(const [v,q] of Object.entries(vs)){
+      const qt = quote(key, lid, v); if(qt.p == null) continue;
+      const nm = names?.cards.find(c => c[0] === lid)?.[1] || lid;
+      rows.push({key, set:(findSet(sid(key))?.name || sid(key)) + (isDe(key) ? " (Deutsch)" : ""), lid, nm, v, q, qt});
+    }
+  }
+  return rows.sort((a,b) => b.qt.p - a.qt.p).slice(0, 10);
+}
+function renderHome(){
+  const t = totals(), q = homeQ.trim().toLowerCase();
+  const mine = []; for(const s of catalog.series) for(const x of s.sets) for(const key of [x.id, x.id+"@de"]) if(owned[key]) mine.push([x, key]);
+  const top = topOwned();
+  let h = `<h1 style="font-size:28px">Meine Sammlung</h1>
+  <div class="tiles">
+    <div class="tile value"><div class="k">Sammlungswert</div><div class="v num">${money(t.value)}</div><div class="s">${SRC()}${t.unpriced?` · ${t.unpriced} ohne Preis`:""}</div></div>
+    <div class="tile"><div class="k">Karten gesamt</div><div class="v num">${t.copies}</div><div class="s">${t.nums} verschiedene</div></div>
+    <div class="tile"><div class="k">Begonnene Sets</div><div class="v num">${t.sets}</div><div class="s">von ${catalog.series.reduce((a,s)=>a+s.sets.length,0)} Sets</div></div>
+  </div>
+  <div class="toolbar"><button class="btn" id="btn-refresh" ${t.nums?"":"disabled"}>Preise meiner Karten aktualisieren</button><span class="status" id="home-status"></span></div>`;
+  if(!t.nums) h += `<div class="empty">Noch keine Karten eingetragen. Öffne unten ein Set, zum Beispiel <a href="#set-me06" style="color:var(--accent)">Delta Reign</a>, und hake deine Karten ab.</div>`;
+  if(mine.length) h += `<div class="section-h"><h2>Meine Sets</h2></div><div class="sets">${mine.map(m => setTile(m[0], m[1])).join("")}</div>`;
+  if(top.length) h += `<div class="section-h"><h2>Wertvollste Karten</h2></div><div class="scroll"><table class="top"><thead><tr><th>Karte</th><th>Set</th><th>Variante</th><th class="r">Anzahl</th><th class="r">Preis</th></tr></thead><tbody>${
+    top.map(r => `<tr><td><a href="#${isDe(r.key)?"de-":""}set-${esc(sid(r.key))}" style="color:inherit">${esc(r.nm)}</a> <span class="num" style="color:var(--muted)">#${esc(r.lid)}</span></td><td>${esc(r.set)}</td><td>${esc(VLABEL[r.v]||r.v)}</td><td class="r num">${r.q}</td><td class="r num">${show$(r.qt)}</td></tr>`).join("")}</tbody></table></div>`;
+  h += `<div class="section-h"><h2>Alle Sets</h2></div><div class="toolbar"><input type="search" id="home-q" placeholder="Set suchen, z. B. Delta Reign" value="${esc(homeQ)}" aria-label="Set suchen"></div><div id="all-sets">${allSetsHTML(q)}</div>`;
+  $("#app").innerHTML = h;
+}
+function allSetsHTML(q){
+  let h = "";
+  for(const s of catalog.series){
+    const sets = q ? s.sets.filter(x => x.name.toLowerCase().includes(q) || x.id.toLowerCase().includes(q)) : s.sets;
+    if(sets.length) h += `<div class="section-h"><h3>${esc(s.name)}</h3><small>${sets.length} Sets</small></div><div class="sets">${sets.map(x => setTile(x)).join("")}</div>`;
+  }
+  return h || `<div class="empty">Kein Set gefunden.</div>`;
+}
+async function refreshOwned(force){
+  const jobs = [];
+  const seen = new Set();
+  for(const [key, cards] of Object.entries(owned)){ const setId = sid(key), p = loadP(setId); for(const lid of Object.keys(cards)) if((force || stale(p[lid])) && !seen.has(setId+"|"+lid)){ seen.add(setId+"|"+lid); jobs.push([setId, lid]); } }
+  const st = $("#home-status"); if(!jobs.length){ if(st && force) st.textContent = "Alle Preise sind aktuell."; return; }
+  let done = 0; const touched = new Set();
+  const fails = await pool(jobs, 8, async ([setId, lid]) => { await fetchDetail(setId, lid); touched.add(setId); done++; const e = $("#home-status"); if(e) e.textContent = `Preise werden geladen … ${done} / ${jobs.length}`; });
+  touched.forEach(saveP);
+  if(route().view === "home"){ renderHome(); const e = $("#home-status"); if(e){ e.textContent = fails ? `${fails} Karten konnten nicht geladen werden. Prüfe die Internetverbindung und versuche es erneut.` : "Preise aktualisiert."; e.classList.toggle("err", !!fails); } }
+}
+
+/* ---------- set view ---------- */
+let V = null;   // {id, info, filter, sort, q, loading}
+async function fetchSet(id, lang){
+  const d = await getJSON("/sets/"+encodeURIComponent(id), lang);
+  return {t:Date.now(), id, name:d.name, rel:d.releaseDate||"", logo:d.logo||null, serie:d.serie?.name||"", abbr:d.abbreviation?.official||"", official:d.cardCount?.official||0,
+    cards:(d.cards||[]).map(x => [x.localId, x.name, x.image||null, x.id])};
+}
+async function loadSet(id, lang){
+  const key = lang === "de" ? id+"@de" : id, c = store.get("pkm:s:"+key, null);
+  if(c && Date.now() - c.t < 2*DAY) return c;
+  try{
+    let info;
+    if(lang === "de"){
+      const en = await loadSet(id, "en");
+      try{
+        const de = await fetchSet(id, "de"), img = Object.fromEntries(en.cards.map(c => [c[0], c[2]]));
+        de.cards.forEach(c => { if(!c[2]) c[2] = img[c[0]] || null; });       // old German sets have no scans: show the English picture
+        if(!de.logo) de.logo = en.logo; if(!de.cards.length) throw new Error("empty");
+        info = de;
+      }catch(e){ info = Object.assign({}, en, {noDe:true}); }
+    }else info = await fetchSet(id, "en");
+    store.set("pkm:s:"+key, info); return info;
+  }catch(e){ if(c) return c; throw e; }
+}
+function setStats(){
+  const p = loadP(V.id), cards = V.info.cards;
+  const r = {total:cards.length, nums:0, detailed:0, varTotal:0, varOwned:0, value:0, missNum:0, missNumNoPrice:0, missAll:0, setValue:0, est:0};
+  for(const [lid] of cards){
+    const d = p[lid], has = hasCard(V.key, lid); if(has) r.nums++;
+    if(!d) continue; r.detailed++;
+    let cheapest = null;
+    for(const v of d.vars){
+      r.varTotal++; const q = qtyOf(V.key, lid, v), qt = quote(V.key, lid, v), pr = qt.p;
+      if(qt.kind === "est") r.est++;
+      if(q > 0) r.varOwned++; else if(pr != null) r.missAll += pr;
+      if(pr != null){ r.value += pr*q; r.setValue += pr; cheapest = cheapest == null ? pr : Math.min(cheapest, pr); }
+    }
+    if(!has){ if(cheapest == null) r.missNumNoPrice++; else r.missNum += cheapest; }
+  }
+  return r;
+}
+function statsHTML(){
+  const r = setStats(), ready = r.detailed === r.total, wait = `<span style="color:var(--muted)">lädt …</span>`;
+  return `<div class="tile"><div class="k">Kartennummern</div><div class="v num">${r.nums} / ${r.total}</div><div class="bar"><i style="width:${pct(r.nums,r.total)}%"></i></div></div>
+  <div class="tile"><div class="k">Master Set, alle Varianten</div><div class="v num">${ready ? `${r.varOwned} / ${r.varTotal}` : wait}</div><div class="bar"><i style="width:${ready?pct(r.varOwned,r.varTotal):0}%"></i></div></div>
+  <div class="tile value"><div class="k">Wert meiner Karten</div><div class="v num">${money(r.value)}</div><div class="s">Setwert komplett ${ready ? money(r.setValue) : "…"}${r.est?` · ${r.est} Preise geschätzt (~)`:""}</div></div>
+  <div class="tile"><div class="k">Fehlende Nummern als Singles</div><div class="v num">${ready ? "≈ "+money(r.missNum) : wait}</div><div class="s">günstigste Variante je Karte${r.missNumNoPrice?` · ${r.missNumNoPrice} ohne Preis`:""}</div></div>
+  <div class="tile"><div class="k">Master Set komplettieren</div><div class="v num">${ready ? "≈ "+money(r.missAll) : wait}</div><div class="s">alle fehlenden Varianten</div></div>`;
+}
+function cardHTML(c){
+  const [lid, name, img] = c, d = loadP(V.id)[lid], has = hasCard(V.key, lid);
+  const vars = d ? d.vars : Object.keys((owned[V.key]||{})[lid] || {normal:1});
+  return `<article class="card ${has?"own":""}" data-lid="${esc(lid)}">
+    <button class="img" data-act="zoom" aria-label="${esc(name)}: Details und Preise">${img ? `<img loading="lazy" src="${esc(img)}/low.webp" alt="">` : ""}</button>
+    <div class="meta"><b class="num">${esc(lid)}</b><span>${esc(name)}</span></div>
+    <div class="rar"><span>${d ? esc(d.r) : "…"}</span></div>
+    ${vars.map(v => { const q = qtyOf(V.key, lid, v), qt = quote(V.key, lid, v); return `<div class="var ${q?"on":""}" data-v="${esc(v)}">
+      <button class="tog" data-act="tog" aria-pressed="${q>0}" title="${q?"Aus der Sammlung entfernen":"Zur Sammlung hinzufügen"}"><span>${esc(VLABEL[v]||v)}</span><span class="num" ${qt.kind==="est"?'title="Geschätzt aus dem anderen Marktplatz"':qt.kind==="manual"?'title="Eigener Preis"':""}>${d ? show$(qt) : "…"}</span></button>
+      <div class="step"><button data-act="dec" aria-label="eine weniger" ${q?"":"disabled"}>−</button><output class="num">${q}</output><button data-act="inc" aria-label="eine mehr">+</button></div>
+    </div>`; }).join("")}
+  </article>`;
+}
+function visibleCards(){
+  const p = loadP(V.id), q = V.q.trim().toLowerCase();
+  let list = V.info.cards.filter(c => {
+    if(q && !(c[1].toLowerCase().includes(q) || c[0].toLowerCase().includes(q))) return false;
+    const has = hasCard(V.key, c[0]);
+    return V.filter === "all" || (V.filter === "have") === has;
+  });
+  if(V.sort !== "num"){
+    const val = c => { const d = p[c[0]]; return d ? priceOf(V.key, c[0], d.vars[0]) : null; };
+    list = list.slice().sort((a,b) => { const x = val(a), y = val(b); if(x == null) return 1; if(y == null) return -1; return V.sort === "desc" ? y-x : x-y; });
+  }
+  return list;
+}
+function renderCards(){ const list = visibleCards(); $("#cards").innerHTML = list.length ? list.map(cardHTML).join("") : `<div class="empty" style="grid-column:1/-1">Keine Karten für diese Auswahl.</div>`; }
+function renderStats(){ const e = $("#set-tiles"); if(e) e.innerHTML = statsHTML(); }
+function renderSet(){
+  const i = V.info, d0 = V.info.cards.map(c => loadP(V.id)[c[0]]).find(d => d && d.u);
+  $("#app").innerHTML = `<a class="back" href="#">← Alle Sets</a>
+  <div class="toolbar" style="float:right;margin:0"><div class="seg" role="group" aria-label="Sprache der Karten"><button data-lang="en" aria-pressed="${V.lang==="en"}">Englische Karten</button><button data-lang="de" aria-pressed="${V.lang==="de"}">Deutsche Karten</button></div></div>
+  <div class="sethead" style="margin-top:10px;clear:both">${i.logo ? `<img src="${esc(i.logo)}.webp" alt="">` : ""}<div><h1>${esc(i.name)}</h1>
+    <div class="sub">${esc(i.serie)}${i.abbr?` · ${esc(i.abbr)}`:""}${i.rel?` · erschienen ${new Date(i.rel).toLocaleDateString("de-DE")}`:""} · ${i.official} + ${Math.max(0,i.cards.length-i.official)} Secret Rares</div></div></div>
+  <div class="tiles" id="set-tiles">${statsHTML()}</div>
+  <p class="status" id="set-status">${d0 ? "Preisstand: "+new Date(d0.u).toLocaleString("de-DE",{dateStyle:"medium",timeStyle:"short"}) : ""}</p>
+  ${V.lang === "de" ? `<p class="hint"><b>Deutsche Karten:</b> Es gibt keine freie Preisquelle nur für deutsche Karten. ${S.src==="cm" ? "Cardmarket mittelt über alle Sprachen" : "TCGplayer kennt nur englische Karten"}. Bei neuen Sets passt das meist, bei alten Sets und 1. Edition weichen deutsche Preise deutlich ab. Klicke dort auf das Kartenbild, prüfe den Preis auf Cardmarket mit Filter „Deutsch“ und trage ihn als eigenen Preis ein.${V.info.noDe ? " Für dieses Set gibt es keine deutschen Kartennamen in der Datenbank, deshalb stehen hier die englischen." : ""}</p>` : ""}
+  <p class="note"><b>~</b> geschätzt aus dem anderen Marktplatz, weil der Preis dort fehlt oder falsch zugeordnet ist · <b>✎</b> eigener Preis</p>
+  <div class="quick"><label for="quick-in">Karten schnell eintragen</label>
+    <div class="row"><input type="text" id="quick-in" placeholder="z. B. 1-20, 25, 31r, 40x3" autocomplete="off"><button class="btn primary" id="quick-go">Eintragen</button></div>
+    <p class="note">Nummern mit Komma trennen. <b>1-20</b> trägt einen Bereich ein, <b>31r</b> die Reverse-Holo, <b>31h</b> die Holo, <b>40x3</b> drei Exemplare.</p><p class="note" id="quick-msg" role="status"></p></div>
+  <div class="toolbar">
+    <div class="seg" role="group" aria-label="Filter">${[["all","Alle"],["miss","Fehlt"],["have","Habe ich"]].map(([k,l]) => `<button data-filter="${k}" aria-pressed="${V.filter===k}">${l}</button>`).join("")}</div>
+    <input type="search" id="set-q" placeholder="Name oder Nummer" value="${esc(V.q)}" aria-label="Karte suchen">
+    <select id="set-sort" aria-label="Sortierung"><option value="num">Nach Nummer</option><option value="desc">Teuerste zuerst</option><option value="asc">Günstigste zuerst</option></select>
+    <button class="btn" id="btn-copy">Fehlliste kopieren</button>
+    <button class="btn" id="btn-reload">Preise neu laden</button>
+  </div>
+  <div class="cards" id="cards"></div>`;
+  $("#set-sort").value = V.sort;
+  renderCards();
+}
+async function loadDetails(force){
+  const id = V.id, p = loadP(id), todo = V.info.cards.filter(c => force || stale(p[c[0]]));
+  if(!todo.length) return;
+  let done = 0; const key = V.key, st = () => route().key === key ? $("#set-status") : null;
+  const fails = await pool(todo, 8, async c => {
+    await fetchDetail(id, c[0], c[3]); done++;
+    if(route().key !== key) return;
+    const el = document.querySelector(`.card[data-lid="${CSS.escape(c[0])}"]`); if(el) el.outerHTML = cardHTML(c);
+    if(done % 10 === 0){ st().textContent = `Preise werden geladen … ${done} / ${todo.length}`; renderStats(); saveP(id); }
+  });
+  saveP(id);
+  if(route().key !== key) return;
+  renderCards(); renderStats();
+  const e = st(); e.classList.toggle("err", !!fails);
+  e.textContent = fails ? `${fails} Karten konnten nicht geladen werden. Prüfe die Internetverbindung und klicke auf „Preise neu laden“.` : "Preisstand: " + new Date().toLocaleString("de-DE",{dateStyle:"medium",timeStyle:"short"}) + " · Quelle: " + SRC() + " über TCGdex";
+}
+function quickAdd(text){
+  const p = loadP(V.id), cards = V.info.cards, miss = []; let n = 0;
+  for(const tok of text.split(/[\s,;]+/).filter(Boolean)){
+    const m = /^([a-z]*\d+)(?:-(\d+))?([rh])?(?:x(\d+))?$/i.exec(tok);
+    if(!m){ miss.push(tok); continue; }
+    const from = m[1], to = m[2], qty = Math.max(1, parseInt(m[4]||"1",10));
+    const want = [];
+    if(to && /^\d+$/.test(from)) for(let k = parseInt(from,10); k <= parseInt(to,10) && want.length < 500; k++) want.push(String(k)); else want.push(from);
+    for(const w of want){
+      const c = cards.find(c => c[0].toLowerCase() === w.toLowerCase()) || (/^\d+$/.test(w) ? cards.find(c => /^\d+$/.test(c[0]) && parseInt(c[0],10) === parseInt(w,10)) : null);
+      if(!c){ miss.push(w); continue; }
+      const d = p[c[0]];
+      let v = m[3] ? (m[3].toLowerCase()==="r" ? "reverse-holofoil" : "holofoil") : (d ? d.vars[0] : "normal");
+      if(d && !d.vars.includes(v)){ miss.push(w + m[3]); continue; }
+      setQty(V.key, c[0], v, qtyOf(V.key, c[0], v) + qty); n++;
+    }
+  }
+  renderCards(); renderStats();
+  $("#quick-msg").textContent = `${n} ${n===1?"Karte":"Karten"} eingetragen.` + (miss.length ? ` Nicht gefunden: ${miss.join(", ")}` : "");
+}
+function missingList(){
+  const p = loadP(V.id);
+  const rows = V.info.cards.filter(c => !hasCard(V.key, c[0])).map(c => { const d = p[c[0]]; let pr = null; if(d) for(const v of d.vars){ const x = priceOf(V.key, c[0], v); if(x != null) pr = pr == null ? x : Math.min(pr,x); } return {c, pr}; });
+  const sum = rows.reduce((a,r) => a + (r.pr||0), 0);
+  return `${V.info.name}${V.lang==="de"?" (Deutsch)":""} – fehlende Karten (${rows.length}), ca. ${money(sum)}\n` + rows.map(r => `${r.c[0]} ${r.c[1]} – ${money(r.pr)}`).join("\n");
+}
+async function copyText(t){
+  try{ await navigator.clipboard.writeText(t); return true; }
+  catch(e){ const a = document.createElement("textarea"); a.value = t; document.body.appendChild(a); a.select(); let ok = false; try{ ok = document.execCommand("copy"); }catch(e2){} a.remove(); return ok; }
+}
+function openZoom(lid){
+  const c = V.info.cards.find(c => c[0] === lid), d = loadP(V.id)[lid], dlg = $("#zoom");
+  const q = encodeURIComponent(c[1]), de = V.lang === "de";
+  const cmBase = d?.cmId ? `https://www.cardmarket.com/de/Pokemon/Products?idProduct=${d.cmId}` : `https://www.cardmarket.com/de/Pokemon/Products/Search?searchString=${q}`;
+  const cmUrl = cmBase + (de ? "&language=3" : "");
+  const tcUrl = d?.tcgId ? `https://www.tcgplayer.com/product/${d.tcgId}` : `https://www.tcgplayer.com/search/pokemon/product?q=${q}`;
+  const trusted = d && cmTrusted(V.id, lid, d);
+  dlg.innerHTML = `<div class="zoom">${c[2] ? `<img src="${esc(c[2])}/high.webp" alt="${esc(c[1])}">` : ""}
+    <div class="info"><h2>${esc(c[1])}</h2><div style="color:var(--muted)">${esc(V.info.name)} · #${esc(lid)}${d?` · ${esc(d.r)}`:""}${de?" · Deutsch":""}</div>
+    ${d ? `<table class="top" style="border:0"><thead><tr><th>Variante</th><th class="r">Cardmarket</th><th class="r">TCGplayer</th><th class="r">Eigener Preis €</th></tr></thead><tbody>${d.vars.map(v => {
+      const m = manual[V.key]?.[lid]?.[v], cmv = trusted ? ((v === "reverse-holofoil" && d.vars.length > 1) ? d.cm[1] : (d.cm[0] ?? d.cm[1])) : null;
+      return `<tr><td>${esc(VLABEL[v]||v)}</td><td class="r num">${money(cmv,"EUR")}</td><td class="r num">${money(d.tcg[v] ?? null,"USD")}</td><td class="r"><input type="number" min="0" step="0.01" inputmode="decimal" data-manual="${esc(v)}" data-lid="${esc(lid)}" value="${m ?? ""}" placeholder="–" style="width:84px;text-align:right" aria-label="Eigener Preis für ${esc(VLABEL[v]||v)} in Euro"></td></tr>`; }).join("")}</tbody></table>
+    ${d.cm && !trusted ? `<p class="note">Der Cardmarket-Preis in der Datenbank gehört zu einer anderen Karte mit gleichem Namen und wird deshalb nicht verwendet. Gerechnet wird mit dem TCGplayer-Preis in Euro.</p>` : ""}
+    ${d.vars.some(v => /^1st-edition/.test(v)) ? `<p class="note">Cardmarket nennt für 1. Edition und Unlimited nur einen gemeinsamen Preis. Für die 1. Edition wird deshalb der TCGplayer-Preis verwendet.</p>` : ""}` : `<p class="note">Preise werden noch geladen.</p>`}
+    <p class="note">Ein eigener Preis ersetzt den Marktpreis für diese Karte${de?" in deiner deutschen Sammlung":""}. Feld leeren, um wieder den Marktpreis zu nehmen.</p>
+    <div style="display:flex;gap:12px;flex-wrap:wrap"><a href="${cmUrl}" target="_blank" rel="noopener">Auf Cardmarket ansehen${de?" (Filter Deutsch)":""}</a>${d?.vars.some(v => /^1st-edition/.test(v)) ? `<a href="${cmUrl}&isFirstEd=Y" target="_blank" rel="noopener">Cardmarket, nur 1. Edition</a>` : ""}<a href="${tcUrl}" target="_blank" rel="noopener">Auf TCGplayer ansehen</a></div>
+    <div style="margin-top:auto"><button class="btn primary" data-close>Fertig</button></div></div></div>`;
+  dlg.showModal();
+}
+
+/* ---------- routing + events ---------- */
+function route(){
+  const m = /^#(de-)?set-(.+)$/.exec(location.hash); if(!m) return {view:"home"};
+  const id = decodeURIComponent(m[2]), lang = m[1] ? "de" : "en";
+  return {view:"set", id, lang, key: lang === "de" ? id+"@de" : id};
+}
+async function show(){
+  const r = route(), app = $("#app");
+  document.querySelectorAll("[data-src]").forEach(b => b.setAttribute("aria-pressed", b.dataset.src === S.src));
+  try{
+    if(!catalog){ app.innerHTML = `<p class="status">Sets werden geladen …</p>`; await Promise.all([loadCatalog(), loadFx()]); }
+    if(r.view === "home"){ V = null; renderHome(); window.scrollTo(0,0); refreshOwned(false); return; }
+    if(!V || V.key !== r.key){ app.innerHTML = `<p class="status">Set wird geladen …</p>`; V = {id:r.id, lang:r.lang, key:r.key, filter:"all", sort:"num", q:"", info:await loadSet(r.id, r.lang)}; window.scrollTo(0,0); }
+    renderSet(); loadDetails(false);
+  }catch(e){
+    app.innerHTML = `<div class="empty"><b>Die Kartendaten konnten nicht geladen werden.</b><br>Prüfe deine Internetverbindung und lade die Seite neu. Deine eingetragenen Karten sind weiterhin gespeichert.<br><br><button class="btn" onclick="location.reload()">Neu laden</button></div>`;
+  }
+}
+addEventListener("hashchange", show);
+document.addEventListener("click", async e => {
+  const t = e.target.closest("button, a"); if(!t) return;
+  if(t.dataset.src){ S.src = t.dataset.src; store.set("pkm:settings", S); show(); return; }
+  if(t.dataset.close !== undefined){ $("#zoom").close(); return; }
+  if(t.id === "btn-export"){
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify({app:"master-set-tracker", saved:new Date().toISOString(), owned, manual}, null, 1)], {type:"application/json"}));
+    a.download = "pokemon-sammlung-" + new Date().toISOString().slice(0,10) + ".json"; document.body.appendChild(a); a.click(); a.remove(); return;
+  }
+  if(t.id === "btn-import"){ $("#file-import").click(); return; }
+  if(t.id === "btn-refresh"){ refreshOwned(true); return; }
+  if(!V) return;
+  if(t.dataset.lang){ location.hash = (t.dataset.lang === "de" ? "de-" : "") + "set-" + V.id; return; }
+  if(t.dataset.filter){ V.filter = t.dataset.filter; document.querySelectorAll("[data-filter]").forEach(b => b.setAttribute("aria-pressed", b === t)); renderCards(); return; }
+  if(t.id === "quick-go"){ const i = $("#quick-in"); if(i.value.trim()){ quickAdd(i.value); i.value = ""; } return; }
+  if(t.id === "btn-copy"){ const ok = await copyText(missingList()); t.textContent = ok ? "Kopiert" : "Kopieren nicht möglich"; setTimeout(() => t.textContent = "Fehlliste kopieren", 1800); return; }
+  if(t.id === "btn-reload"){ loadDetails(true); return; }
+  const card = t.closest(".card"); if(!card || !t.dataset.act) return;
+  const lid = card.dataset.lid;
+  if(t.dataset.act === "zoom"){ openZoom(lid); return; }
+  const v = t.closest(".var").dataset.v, q = qtyOf(V.key, lid, v);
+  setQty(V.key, lid, v, t.dataset.act === "inc" ? q+1 : t.dataset.act === "dec" ? q-1 : (q ? 0 : 1));
+  const c = V.info.cards.find(c => c[0] === lid);
+  if(V.filter === "all") card.outerHTML = cardHTML(c); else renderCards();
+  renderStats();
+});
+document.addEventListener("input", e => {
+  if(e.target.id === "home-q"){ homeQ = e.target.value; $("#all-sets").innerHTML = allSetsHTML(homeQ.trim().toLowerCase()); }
+  if(e.target.id === "set-q" && V){ V.q = e.target.value; renderCards(); }
+});
+document.addEventListener("change", e => {
+  if(e.target.dataset.manual && V){
+    const lid = e.target.dataset.lid, v = e.target.dataset.manual, n = parseFloat(String(e.target.value).replace(",", "."));
+    manual[V.key] = manual[V.key] || {}; manual[V.key][lid] = manual[V.key][lid] || {};
+    if(n > 0) manual[V.key][lid][v] = Math.round(n*100)/100; else delete manual[V.key][lid][v];
+    store.set("pkm:manual", manual); renderCards(); renderStats();
+  }
+  if(e.target.id === "set-sort" && V){ V.sort = e.target.value; renderCards(); }
+  if(e.target.id === "file-import"){
+    const f = e.target.files[0]; if(!f) return;
+    f.text().then(txt => {
+      const d = JSON.parse(txt); if(!d || typeof d.owned !== "object") throw new Error("format");
+      owned = d.owned; saveOwned(); manual = d.manual && typeof d.manual === "object" ? d.manual : {}; store.set("pkm:manual", manual); show();
+    }).catch(() => { $("#app").insertAdjacentHTML("afterbegin", `<p class="status err">Diese Datei ist keine gültige Sicherung des Trackers.</p>`); });
+    e.target.value = "";
+  }
+});
+document.addEventListener("keydown", e => { if(e.key === "Enter" && e.target.id === "quick-in"){ e.preventDefault(); $("#quick-go").click(); } });
+$("#zoom").addEventListener("click", e => { if(e.target === e.currentTarget) e.currentTarget.close(); });
+show();
+</script>
+</body>
+</html>
