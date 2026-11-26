@@ -138,6 +138,7 @@ footer a{color:inherit}
     <button id="src-cm" data-src="cm" aria-pressed="true" title="Cardmarket, Durchschnitt der letzten 7 Tage, in Euro">Cardmarket €</button>
     <button id="src-tcg" data-src="tcg" aria-pressed="false" title="TCGplayer Market Price in US-Dollar">TCGplayer $</button>
   </div>
+  <button class="btn" id="btn-sync">Geräte verbinden</button>
   <button class="btn" id="btn-export">Sicherung speichern</button>
   <button class="btn" id="btn-import">Sicherung laden</button>
   <input type="file" id="file-import" accept="application/json,.json" hidden>
@@ -147,10 +148,11 @@ footer a{color:inherit}
 
 <div class="wrap"><footer>
   Kartendaten und Preise: <a href="https://tcgdex.dev" target="_blank" rel="noopener">TCGdex API</a>, die täglich die Marktpreise von Cardmarket (EUR) und TCGplayer (USD) übernimmt. Cardmarket-Werte sind der Durchschnitt der Verkäufe der letzten 7 Tage über alle Sprachen. Fehlt ein Preis oder ist er falsch zugeordnet, wird der andere Marktplatz zum Tageskurs umgerechnet und mit ~ markiert. Alle Preise gelten für ungegradete Karten und sind Richtwerte.
-  Deine Sammlung liegt nur in diesem Browser. Sichere sie regelmäßig über „Sicherung speichern“.
+  Deine Sammlung liegt in diesem Browser. Mit „Geräte verbinden“ wird sie zusätzlich online gespeichert und auf deinen anderen Geräten angezeigt.
 </footer></div>
 
 <dialog id="zoom"></dialog>
+<dialog id="syncdlg"></dialog>
 
 <script>
 "use strict";
@@ -188,7 +190,87 @@ async function loadFx(){
   const c = store.get("pkm:fx", null); if(c && Date.now() - c.t < DAY) return;
   try{ const d = await (await fetch("https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR")).json(); if(d.rates && d.rates.EUR > 0){ FX = d.rates.EUR; store.set("pkm:fx", {t:Date.now(), r:FX}); } }catch(e){}
 }
-const saveOwned = () => store.set("pkm:owned", owned);
+const saveOwned = () => { store.set("pkm:owned", owned); syncPush(); };
+
+/* ---------- sync between devices (Firebase Realtime Database, REST) ----------
+   One record per sync code: {d: JSON string of {owned, manual}, t: last change}. Last change wins. */
+const SYNC_URL = "https://pokemon-tracker-8231c-default-rtdb.europe-west1.firebasedatabase.app";
+let sync = store.get("pkm:sync", {code:"", t:0}), pushTimer = null, syncState = "";
+const syncPath = () => SYNC_URL + "/collections/" + encodeURIComponent(sync.code) + ".json";
+const countCards = o => Object.values(o).reduce((a,s) => a + Object.keys(s).length, 0);
+function syncLabel(){
+  const b = document.getElementById("btn-sync"); if(!b) return;
+  b.textContent = !sync.code ? "Geräte verbinden" : syncState === "err" ? "Sync: keine Verbindung" : syncState === "busy" ? "Sync …" : "Sync: an ✓";
+  b.classList.toggle("primary", !!sync.code && syncState !== "err");
+}
+function syncPush(){
+  if(!sync.code) return;
+  sync.t = Date.now(); store.set("pkm:sync", sync);
+  clearTimeout(pushTimer); syncState = "busy"; syncLabel();
+  pushTimer = setTimeout(async () => {
+    pushTimer = null;
+    try{ const r = await fetch(syncPath(), {method:"PUT", body:JSON.stringify({d:JSON.stringify({owned, manual}), t:sync.t})}); if(!r.ok) throw 0; syncState = ""; }
+    catch(e){ syncState = "err"; }
+    syncLabel();
+  }, 700);
+}
+async function syncRemote(){ const r = await fetch(syncPath(), {cache:"no-store"}); if(!r.ok) throw new Error("HTTP "+r.status); const j = await r.json(); return j && j.d ? {t:j.t||0, data:JSON.parse(j.d)} : null; }
+function syncApply(rem){
+  owned = rem.data.owned || {}; manual = rem.data.manual || {};
+  store.set("pkm:owned", owned); store.set("pkm:manual", manual);
+  sync.t = rem.t; store.set("pkm:sync", sync);
+}
+async function syncPull(){                     // take the online state if it is newer than ours
+  if(!sync.code || pushTimer || document.querySelector("dialog[open]")) return;
+  try{
+    const rem = await syncRemote(); syncState = "";
+    if(rem && rem.t > sync.t){ syncApply(rem); show(); }
+    else if(!rem || rem.t < sync.t) syncPush();
+  }catch(e){ syncState = "err"; }
+  syncLabel();
+}
+async function syncConnect(code){             // first connection of this device: merge, keep the higher count
+  sync = {code, t:0};
+  const rem = await syncRemote();
+  if(rem){
+    const ro = rem.data.owned || {}, rm = rem.data.manual || {};
+    for(const [k, cards] of Object.entries(ro)) for(const [lid, vs] of Object.entries(cards)) for(const [v, q] of Object.entries(vs)){
+      owned[k] = owned[k] || {}; owned[k][lid] = owned[k][lid] || {}; owned[k][lid][v] = Math.max(owned[k][lid][v] || 0, q);
+    }
+    for(const [k, cards] of Object.entries(rm)) for(const [lid, vs] of Object.entries(cards)){ manual[k] = manual[k] || {}; manual[k][lid] = Object.assign({}, vs, manual[k][lid] || {}); }
+    store.set("pkm:manual", manual);
+  }
+  saveOwned();                                 // stores locally and uploads the merged state
+}
+function newCode(){ const a = "abcdefghjkmnpqrstuvwxyz23456789"; let c = ""; const r = crypto.getRandomValues(new Uint8Array(12)); for(const x of r) c += a[x % a.length]; return c.slice(0,4)+"-"+c.slice(4,8)+"-"+c.slice(8); }
+function openSync(msg){
+  const dlg = document.getElementById("syncdlg");
+  dlg.innerHTML = `<div style="display:flex;flex-direction:column;gap:10px"><h2>Geräte verbinden</h2>
+    ${sync.code ? `<p>Dieses Gerät ist verbunden. Jede Änderung wird sofort online gespeichert.</p>
+      <p>Dein Sync-Code:</p><p style="font:700 22px var(--display);letter-spacing:.04em;user-select:all">${esc(sync.code)}</p>
+      <p class="note">Gib genau diesen Code auf deinem anderen Gerät unter „Geräte verbinden“ ein. Wer den Code kennt, kann die Sammlung sehen und ändern. Gib ihn also nicht weiter.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-sync="close">Fertig</button><button class="btn" data-sync="off">Dieses Gerät trennen</button></div>`
+    : `<p>Mit einem Sync-Code hast du auf Handy und Computer dieselbe Sammlung. Änderungen werden sofort online gespeichert.</p>
+      <label for="sync-in"><b>Sync-Code</b></label>
+      <input type="text" id="sync-in" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="z. B. k7mx-p2qd-w9hs" style="padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface)">
+      <p class="note"><b>Erstes Gerät:</b> auf „Neuen Code erzeugen“ klicken und dann verbinden. <b>Weiteres Gerät:</b> den Code des ersten Geräts eintippen. Karten, die auf diesem Gerät schon eingetragen sind, bleiben erhalten und werden dazugelegt.</p>
+      <p class="status err" id="sync-msg" role="status">${esc(msg||"")}</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-sync="on">Verbinden</button><button class="btn" data-sync="gen">Neuen Code erzeugen</button><button class="btn" data-sync="close">Abbrechen</button></div>`}
+  </div>`;
+  if(!dlg.open) dlg.showModal();
+}
+async function syncClick(act){
+  const dlg = document.getElementById("syncdlg");
+  if(act === "close"){ dlg.close(); return; }
+  if(act === "gen"){ document.getElementById("sync-in").value = newCode(); return; }
+  if(act === "off"){ sync = {code:"", t:0}; store.set("pkm:sync", sync); syncState = ""; syncLabel(); openSync(); return; }
+  if(act === "on"){
+    const code = document.getElementById("sync-in").value.trim().toLowerCase();
+    if(!/^[a-z0-9-]{8,40}$/.test(code)){ document.getElementById("sync-msg").textContent = "Der Code braucht mindestens 8 Zeichen und darf nur Buchstaben, Ziffern und Bindestriche enthalten."; return; }
+    try{ await syncConnect(code); syncState = ""; syncLabel(); openSync(); show(); }
+    catch(e){ sync = {code:"", t:0}; store.set("pkm:sync", sync); openSync("Verbindung fehlgeschlagen. Prüfe das Internet und versuche es erneut."); }
+  }
+}
 
 /* ---------- helpers ---------- */
 const $ = (s, r=document) => r.querySelector(s);
@@ -579,6 +661,8 @@ document.addEventListener("click", async e => {
   const t = e.target.closest("button, a"); if(!t) return;
   if(t.dataset.src){ S.src = t.dataset.src; store.set("pkm:settings", S); show(); return; }
   if(t.dataset.close !== undefined){ $("#zoom").close(); return; }
+  if(t.id === "btn-sync"){ openSync(); return; }
+  if(t.dataset.sync){ syncClick(t.dataset.sync); return; }
   if(t.id === "btn-export"){
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify({app:"master-set-tracker", saved:new Date().toISOString(), owned, manual}, null, 1)], {type:"application/json"}));
     a.download = "pokemon-sammlung-" + new Date().toISOString().slice(0,10) + ".json"; document.body.appendChild(a); a.click(); a.remove(); return;
@@ -609,21 +693,24 @@ document.addEventListener("change", e => {
     const lid = e.target.dataset.lid, v = e.target.dataset.manual, n = parseFloat(String(e.target.value).replace(",", "."));
     manual[V.key] = manual[V.key] || {}; manual[V.key][lid] = manual[V.key][lid] || {};
     if(n > 0) manual[V.key][lid][v] = Math.round(n*100)/100; else delete manual[V.key][lid][v];
-    store.set("pkm:manual", manual); renderCards(); renderStats();
+    store.set("pkm:manual", manual); syncPush(); renderCards(); renderStats();
   }
   if(e.target.id === "set-sort" && V){ V.sort = e.target.value; renderCards(); }
   if(e.target.id === "file-import"){
     const f = e.target.files[0]; if(!f) return;
     f.text().then(txt => {
       const d = JSON.parse(txt); if(!d || typeof d.owned !== "object") throw new Error("format");
-      owned = d.owned; saveOwned(); manual = d.manual && typeof d.manual === "object" ? d.manual : {}; store.set("pkm:manual", manual); show();
+      owned = d.owned; saveOwned(); manual = d.manual && typeof d.manual === "object" ? d.manual : {}; store.set("pkm:manual", manual); syncPush(); show();
     }).catch(() => { $("#app").insertAdjacentHTML("afterbegin", `<p class="status err">Diese Datei ist keine gültige Sicherung des Trackers.</p>`); });
     e.target.value = "";
   }
 });
 document.addEventListener("keydown", e => { if(e.key === "Enter" && e.target.id === "quick-in"){ e.preventDefault(); $("#quick-go").click(); } });
 $("#zoom").addEventListener("click", e => { if(e.target === e.currentTarget) e.currentTarget.close(); });
-show();
+document.addEventListener("visibilitychange", () => { if(!document.hidden) syncPull(); });
+setInterval(() => { if(!document.hidden) syncPull(); }, 20000);
+syncLabel();
+show(); syncPull();
 </script>
 </body>
 </html>
