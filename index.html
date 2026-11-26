@@ -244,7 +244,16 @@ function cmTrusted(setId, lid, d){
   return true;
 }
 // -> {p, kind}: kind "cm" | "tcg" | "est" (converted from the other market) | "manual"
+/* German copies: no free source has German-only prices. Median gap German vs English on Cardmarket by English price band
+   (tcg-pricetracker.com, reference date 21 Oct 2026): up to 5 EUR 0 %, 5-20 EUR -6 %, 20-100 EUR -11 %, from 100 EUR -21 %. */
+function deFactor(eur){ return eur >= 100 ? 0.79 : eur >= 20 ? 0.89 : eur >= 5 ? 0.94 : 1; }
 function quote(key, lid, v, src=S.src){
+  const q = quoteBase(key, lid, v, src);
+  if(!isDe(key) || q.p == null || q.kind === "manual") return q;
+  const f = deFactor(src === "cm" ? q.p : q.p*FX);
+  return f === 1 ? q : {p:q.p*f, kind:"est"};
+}
+function quoteBase(key, lid, v, src=S.src){
   const setId = sid(key), d = loadP(setId)[lid];
   const m = manual[key] && manual[key][lid] && manual[key][lid][v];
   if(m != null) return {p: src === "cm" ? m : m/FX, kind:"manual"};
@@ -437,7 +446,7 @@ function cardHTML(c){
     <div class="meta"><b class="num">${esc(lid)}</b><span>${esc(name)}</span></div>
     <div class="rar"><span>${d ? esc(d.r) : "…"}</span></div>
     ${vars.map(v => { const q = qtyOf(V.key, lid, v), qt = quote(V.key, lid, v); return `<div class="var ${q?"on":""}" data-v="${esc(v)}">
-      <button class="tog" data-act="tog" aria-pressed="${q>0}" title="${q?"Aus der Sammlung entfernen":"Zur Sammlung hinzufügen"}"><span>${esc(VLABEL[v]||v)}</span><span class="num" ${qt.kind==="est"?'title="Geschätzt aus dem anderen Marktplatz"':qt.kind==="manual"?'title="Eigener Preis"':""}>${d ? show$(qt) : "…"}</span></button>
+      <button class="tog" data-act="tog" aria-pressed="${q>0}" title="${q?"Aus der Sammlung entfernen":"Zur Sammlung hinzufügen"}"><span>${esc(VLABEL[v]||v)}</span><span class="num" ${qt.kind==="est"?'title="Geschätzter Preis"':qt.kind==="manual"?'title="Eigener Preis"':""}>${d ? show$(qt) : "…"}</span></button>
       <div class="step"><button data-act="dec" aria-label="eine weniger" ${q?"":"disabled"}>−</button><output class="num">${q}</output><button data-act="inc" aria-label="eine mehr">+</button></div>
     </div>`; }).join("")}
   </article>`;
@@ -465,8 +474,8 @@ function renderSet(){
     <div class="sub">${esc(i.serie)}${i.abbr?` · ${esc(i.abbr)}`:""}${i.rel?` · erschienen ${new Date(i.rel).toLocaleDateString("de-DE")}`:""} · ${i.official} + ${Math.max(0,i.cards.length-i.official)} Secret Rares</div></div></div>
   <div class="tiles" id="set-tiles">${statsHTML()}</div>
   <p class="status" id="set-status">${d0 ? "Preisstand: "+new Date(d0.u).toLocaleString("de-DE",{dateStyle:"medium",timeStyle:"short"}) : ""}</p>
-  ${V.lang === "de" ? `<p class="hint"><b>Deutsche Karten:</b> Es gibt keine freie Preisquelle nur für deutsche Karten. ${S.src==="cm" ? "Cardmarket mittelt über alle Sprachen" : "TCGplayer kennt nur englische Karten"}. Bei neuen Sets passt das meist, bei alten Sets und 1. Edition weichen deutsche Preise deutlich ab. Klicke dort auf das Kartenbild, prüfe den Preis auf Cardmarket mit Filter „Deutsch“ und trage ihn als eigenen Preis ein.${V.info.noDe ? " Für dieses Set gibt es keine deutschen Kartennamen in der Datenbank, deshalb stehen hier die englischen." : ""}</p>` : ""}
-  <p class="note"><b>~</b> geschätzt aus dem anderen Marktplatz, weil der Preis dort fehlt oder falsch zugeordnet ist · <b>✎</b> eigener Preis</p>
+  ${V.lang === "de" ? `<p class="hint"><b>Deutsche Karten:</b> Reine Deutsch-Preise gibt es in keiner freien Quelle. Die Seite rechnet deshalb vom Marktpreis den üblichen Abschlag für deutsche Karten ab: bis 5 € keiner, 5 bis 20 € 6 %, 20 bis 100 € 11 %, ab 100 € 21 % (Median auf Cardmarket, Stand 21.10.2026). Das ist ein Durchschnitt, einzelne Karten weichen ab, vor allem alte Sets und 1. Edition. Für wichtige Karten: aufs Kartenbild klicken, auf Cardmarket mit Filter „Deutsch“ nachsehen und den Wert als eigenen Preis eintragen.${V.info.noDe ? " Für dieses Set gibt es keine deutschen Kartennamen in der Datenbank, deshalb stehen hier die englischen." : ""}</p>` : ""}
+  <p class="note"><b>~</b> geschätzt: aus dem anderen Marktplatz umgerechnet oder mit Abschlag für deutsche Karten · <b>✎</b> eigener Preis</p>
   <div class="quick"><label for="quick-in">Karten schnell eintragen</label>
     <div class="row"><input type="text" id="quick-in" placeholder="z. B. 1-20, 25, 31r, 40x3" autocomplete="off"><button class="btn primary" id="quick-go">Eintragen</button></div>
     <p class="note">Nummern mit Komma trennen. <b>1-20</b> trägt einen Bereich ein, <b>31r</b> die Reverse-Holo, <b>31h</b> die Holo, <b>40x3</b> drei Exemplare.</p><p class="note" id="quick-msg" role="status"></p></div>
